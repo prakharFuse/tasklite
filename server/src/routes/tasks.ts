@@ -41,11 +41,6 @@ tasksRouter.post('/', (req, res) => {
   });
 });
 
-/**
- * DEMO: Intentional bug for Resolver demo (DEMO-101).
- * Increments tasks_completed on every call, even when the task was already done.
- * Fix: only increment when transitioning from open -> done.
- */
 tasksRouter.patch('/:id/complete', (req, res) => {
   const { id } = req.params;
   const row = db.prepare(`SELECT id, status FROM tasks WHERE id = ?`).get(id) as unknown as
@@ -56,13 +51,15 @@ tasksRouter.patch('/:id/complete', (req, res) => {
     return;
   }
 
-  const completedAt = new Date().toISOString();
-  db.prepare(`UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?`).run(completedAt, id);
+  if (row.status !== 'done') {
+    const completedAt = new Date().toISOString();
+    db.prepare(`UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ?`).run(completedAt, id);
 
-  const metric = db.prepare(`SELECT value FROM metrics WHERE key = 'tasks_completed'`).get() as unknown as {
-    value: number;
-  };
-  db.prepare(`UPDATE metrics SET value = ? WHERE key = 'tasks_completed'`).run(metric.value + 1);
+    const metric = db.prepare(`SELECT value FROM metrics WHERE key = 'tasks_completed'`).get() as unknown as {
+      value: number;
+    };
+    db.prepare(`UPDATE metrics SET value = ? WHERE key = 'tasks_completed'`).run(metric.value + 1);
+  }
 
   const task = db.prepare(`SELECT id, title, status, created_at, completed_at FROM tasks WHERE id = ?`).get(id) as unknown as TaskRow;
   res.json({
