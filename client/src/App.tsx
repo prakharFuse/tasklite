@@ -1,17 +1,10 @@
 import { useCallback, useEffect, useState, type ReactElement } from 'react';
-
-interface Task {
-  id: string;
-  title: string;
-  status: string;
-  createdAt: string;
-  completedAt: string | null;
-}
+import type { Task } from './api/types';
+import { fetchTasks, fetchMetrics, createTask, completeTask } from './api/tasks';
 
 /**
  * DEMO: Intentional issues for Resolver
  * - DEMO-102: after createTask, we do not refetch the list (stale UI until manual reload).
- * - DEMO-301: all API + types live in this file (god component).
  */
 export function App(): ReactElement {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -21,21 +14,11 @@ export function App(): ReactElement {
   const [error, setError] = useState<string | null>(null);
 
   const loadTasks = useCallback(async () => {
-    const res = await fetch('/api/tasks');
-    if (!res.ok) {
-      throw new Error('Failed to load tasks');
-    }
-    const data = (await res.json()) as { tasks: Task[] };
-    setTasks(data.tasks);
+    setTasks(await fetchTasks());
   }, []);
 
   const loadMetrics = useCallback(async () => {
-    const res = await fetch('/api/metrics');
-    if (!res.ok) {
-      throw new Error('Failed to load metrics');
-    }
-    const data = (await res.json()) as { tasksCompleted: number };
-    setMetrics(data.tasksCompleted);
+    setMetrics(await fetchMetrics());
   }, []);
 
   useEffect(() => {
@@ -52,34 +35,29 @@ export function App(): ReactElement {
     })();
   }, [loadTasks, loadMetrics]);
 
-  const createTask = async () => {
+  const handleCreate = async () => {
     const trimmed = title.trim();
     if (trimmed.length === 0) {
       return;
     }
-    const res = await fetch('/api/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: trimmed })
-    });
-    if (!res.ok) {
-      const err = (await res.json()) as { error?: string };
-      setError(err.error ?? 'Create failed');
-      return;
+    try {
+      await createTask(trimmed);
+      setTitle('');
+      setError(null);
+      // DEMO-102: missing await loadTasks() — list stays stale until user refreshes page
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Create failed');
     }
-    setTitle('');
-    setError(null);
-    // DEMO-102: missing await loadTasks() — list stays stale until user refreshes page
   };
 
-  const completeTask = async (id: string) => {
-    const res = await fetch(`/api/tasks/${id}/complete`, { method: 'PATCH' });
-    if (!res.ok) {
-      setError('Complete failed');
-      return;
+  const handleComplete = async (id: string) => {
+    try {
+      await completeTask(id);
+      await loadTasks();
+      await loadMetrics();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Complete failed');
     }
-    await loadTasks();
-    await loadMetrics();
   };
 
   return (
@@ -96,7 +74,7 @@ export function App(): ReactElement {
             placeholder="New task title"
             aria-label="New task title"
           />
-          <button type="button" onClick={() => void createTask()}>
+          <button type="button" onClick={() => void handleCreate()}>
             Add task
           </button>
         </div>
@@ -118,7 +96,7 @@ export function App(): ReactElement {
               <span className="row">
                 <span className={t.status === 'done' ? 'badge done' : 'badge'}>{t.status}</span>
                 {t.status === 'open' ? (
-                  <button type="button" className="secondary" onClick={() => void completeTask(t.id)}>
+                  <button type="button" className="secondary" onClick={() => void handleComplete(t.id)}>
                     Complete
                   </button>
                 ) : null}
